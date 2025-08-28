@@ -1,6 +1,6 @@
 mod sampler_resource;
 
-use godot::classes::{INode, ProjectSettings};
+use godot::classes::{INode, ProjectSettings, Os};
 use godot::prelude::*;
 use nobodywho::{chat_state, llm, sampler_config};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,10 +62,60 @@ impl NobodyWhoModel {
             return Ok(model.clone());
         }
 
+        set_log_level("debug");
         let project_settings = ProjectSettings::singleton();
-        let model_path_string: String = project_settings
-            .globalize_path(&self.model_path.clone())
-            .into();
+        
+        // Handle path resolution for both editor and exported projects
+        let model_path_string: String = if self.model_path.to_string().starts_with("res://") {
+            // Check if we're running in editor or exported project
+            let os = Os::singleton();
+            if os.has_feature("editor") {
+                // Running from editor - use globalize_path
+                let globalized = project_settings.globalize_path(&self.model_path.clone());
+                info!("Editor mode - globalized path: {}", globalized);
+                globalized.into()
+            } else {
+                // Running from exported project - prepend executable base directory
+                let executable_path = os.get_executable_path();
+                let base_dir = executable_path.get_base_dir();
+                let path_part = self.model_path.to_string().trim_start_matches("res://").to_string();
+                let joined_path = base_dir.path_join(&path_part);
+                let final_path = joined_path.to_string();
+                info!("Exported project mode - executable base: {}, final path: {}", base_dir, final_path);
+                final_path
+            }
+        } else {
+            // Not a res:// path, use as-is
+            let path = self.model_path.to_string();
+            info!("Using absolute path: {}", path);
+            path
+        };
+
+        // Log the final resolved path
+        info!("Final model path: {}", model_path_string);
+        
+        // Try to get the directory path and list files
+        if let Some(parent_path) = std::path::Path::new(&model_path_string).parent() {
+            info!("Model directory: {}", parent_path.display());
+            
+            // List files in the directory
+            match std::fs::read_dir(parent_path) {
+                Ok(entries) => {
+                    let mut files: Vec<String> = Vec::new();
+                    for entry in entries {
+                        if let Ok(entry) = entry {
+                            if let Some(file_name) = entry.file_name().to_str() {
+                                files.push(file_name.to_string());
+                            }
+                        }
+                    }
+                    info!("Files in directory: {:?}", files);
+                }
+                Err(e) => {
+                    warn!("Could not read directory {}: {}", parent_path.display(), e);
+                }
+            }
+        }
 
         match llm::get_model(model_path_string.as_str(), self.use_gpu_if_available) {
             Ok(model) => {
