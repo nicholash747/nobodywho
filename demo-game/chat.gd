@@ -1,10 +1,15 @@
 extends NobodyWhoChat
 
-@onready var potion_embeddings = await generate_potion_embeddings()
 var selected_potion = null
+var chat_model_loaded = false
+
+# Mobile model loading paths
+const CHAT_MODEL_PATH = "res://Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+const CHAT_MODEL_DEST = "user://dumped_chat.gguf"
 
 func _ready() -> void:
-	start_worker()
+	# Start mobile model loading
+	load_model_for_mobile()
 
 func _on_response_updated(new_token: String) -> void:
 	%SpeechBubbleLabel.text += new_token.replace("\n", "")
@@ -33,57 +38,36 @@ func user_submitted_text():
 	# send user text to the llm
 	say(%TextEdit.text)
 	
-	# test if they asked to buy a potion
-	var potion = await match_sentence(%TextEdit.text)
+	# test if they asked to buy a potion using simple text matching
+	var potion = match_potion_request(%TextEdit.text)
 	if potion != null:
 		confirm_buy_potion(potion)
 
-func generate_potion_embeddings():
-	# generate embeddings for a few example sentences for each potion
-	# these will be what we use to detect if the user has asked to buy a potion
-	var sentences = {
-		"health_potion": [
-			"I'd like to buy the potion of minor healing.",
-			"I'd like to buy the health potion",
-			"I'd like to buy the potion in the round bottle.",
-			"Give me the health potion.",
-			"Buy the red potion."
-		],
-		"mana_potion": [
-			"Give me the blue potion.",
-			"I'll get that mana potion.",
-			"I'd like the potion in the triangle flask.",
-			"I will purchase the potion in the triangle-shaped flask"
-		],
-		"strength_potion": [
-			"I'm gonna buy the strength potion.",
-			"Give me the orange potion.",
-			"I'd like the one in the test tube",
-			"I will purchase the potion that gives extra damage"
-		]
-	}
-	var embeddings = {"health_potion": [], "mana_potion": [], "strength_potion": []}
-	for potion in sentences:
-		for sentence in sentences[potion]:
-			embeddings[potion].append(await %NobodyWhoEmbedding.embed(sentence))
-	return embeddings
-
-func match_sentence(sentence: String):
-	# test if the user asked to buy a potion
-	# returns the name of the potion if yes
-	# returns null otherwise
-	var max_similarity = 0
-	var most_similar = null
-	var input_embed = await %NobodyWhoEmbedding.embed(sentence)
-	for potion in potion_embeddings:
-		for embedding in potion_embeddings[potion]:
-			var similarity = %NobodyWhoEmbedding.cosine_similarity(input_embed, embedding)
-			if similarity > max_similarity:
-				most_similar = potion
-				max_similarity = similarity
-	var threshold = 0.85
-	if max_similarity > threshold:
-		return most_similar
+func match_potion_request(text: String):
+	# Simple text matching for potion requests
+	# Returns the name of the potion if a request is detected, null otherwise
+	var lower_text = text.to_lower()
+	
+	# Health potion keywords
+	if ("health" in lower_text and ("potion" in lower_text or "buy" in lower_text)) or \
+	   ("red" in lower_text and ("potion" in lower_text or "buy" in lower_text)) or \
+	   ("healing" in lower_text and ("potion" in lower_text or "buy" in lower_text)) or \
+	   ("round" in lower_text and "bottle" in lower_text):
+		return "health_potion"
+	
+	# Mana potion keywords
+	if ("mana" in lower_text and ("potion" in lower_text or "buy" in lower_text)) or \
+	   ("blue" in lower_text and ("potion" in lower_text or "buy" in lower_text)) or \
+	   ("triangle" in lower_text and ("flask" in lower_text or "bottle" in lower_text)):
+		return "mana_potion"
+	
+	# Strength potion keywords
+	if ("strength" in lower_text and ("potion" in lower_text or "buy" in lower_text)) or \
+	   ("orange" in lower_text and ("potion" in lower_text or "buy" in lower_text)) or \
+	   ("test tube" in lower_text) or \
+	   ("damage" in lower_text and ("potion" in lower_text or "buy" in lower_text)):
+		return "strength_potion"
+	
 	return null
 
 func confirm_buy_potion(potion: String):
@@ -115,3 +99,82 @@ func _on_yes_button_pressed() -> void:
 func _on_no_button_pressed() -> void:
 	%ConfirmBox.visible = false
 	selected_potion = null
+
+func load_model_for_mobile():
+	# Show loading screen
+	$"../Loading".visible = true
+	$"../Loading/VBox/Stage".text = "Checking model..."
+	$"../Loading/VBox/Progress".value = 0
+	$"../Loading/VBox/LoadModelButton".visible = false
+	
+	print("Checking if source model exists: ", CHAT_MODEL_PATH)
+	
+	# Check if the async loading function exists and source file exists
+	if $"../ChatModel".has_method("load_model_asynchronously"):
+		print("load_model_asynchronously method found")
+		
+		# Check if source file exists
+		if FileAccess.file_exists(CHAT_MODEL_PATH):
+			print("Source file exists, starting async loading")
+			$"../Loading/VBox/Stage".text = "Loading chat model..."
+			
+			# Connect to model loading signals
+			if not $"../ChatModel".progress_changed.is_connected(_on_chat_model_progress):
+				$"../ChatModel".progress_changed.connect(_on_chat_model_progress)
+			if not $"../ChatModel".loading_completed.is_connected(_on_chat_model_loaded):
+				$"../ChatModel".loading_completed.connect(_on_chat_model_loaded)
+			
+			# Start loading chat model asynchronously
+			$"../ChatModel".load_model_asynchronously(CHAT_MODEL_PATH, CHAT_MODEL_DEST)
+		else:
+			print("Source file not found: ", CHAT_MODEL_PATH)
+			$"../Loading/VBox/Stage".text = "Model file not found, using original path"
+			# Fallback to original model path
+			$"../ChatModel".model_path = CHAT_MODEL_PATH
+			initialize_chat_system()
+	else:
+		print("load_model_asynchronously method not found, using fallback")
+		$"../Loading/VBox/Stage".text = "Using original model path"
+		# Fallback to original model path
+		$"../ChatModel".model_path = CHAT_MODEL_PATH
+		initialize_chat_system()
+
+func _on_chat_model_progress(progress: float):
+	$"../Loading/VBox/Progress".value = progress
+	$"../Loading/VBox/Stage".text = "Loading chat model: %.1f%%" % progress
+
+func _on_chat_model_loaded():
+	print("Chat model async loading completed!")
+	chat_model_loaded = true
+	
+	# Check if the dumped file actually exists
+	if FileAccess.file_exists(CHAT_MODEL_DEST):
+		print("✅ Dumped file exists: ", CHAT_MODEL_DEST)
+		# Set the model path to the dumped version
+		$"../ChatModel".model_path = CHAT_MODEL_DEST
+		print("Model path set to: ", CHAT_MODEL_DEST)
+	else:
+		print("❌ Dumped file NOT found: ", CHAT_MODEL_DEST)
+		print("Falling back to original model path: ", CHAT_MODEL_PATH)
+		# Fallback to original model path
+		$"../ChatModel".model_path = CHAT_MODEL_PATH
+	
+	# Initialize the chat system
+	initialize_chat_system()
+
+
+func initialize_chat_system():
+	$"../Loading/VBox/Stage".text = "Initializing chat system..."
+	$"../Loading/VBox/Progress".value = 100
+	
+	# Start the chat worker
+	start_worker()
+	
+	# Hide loading screen
+	$"../Loading".visible = false
+	
+	print("Chat system ready!")
+
+func _on_load_model_pressed():
+	# Fallback button for manual loading
+	load_model_for_mobile()

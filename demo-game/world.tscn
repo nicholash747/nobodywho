@@ -1,7 +1,6 @@
-[gd_scene load_steps=9 format=3 uid="uid://bvcdl8qvga2hb"]
+[gd_scene load_steps=8 format=3 uid="uid://bvcdl8qvga2hb"]
 
-[ext_resource type="Script" path="res://chat.gd" id="1_f7oge"]
-[ext_resource type="Texture2D" uid="uid://bg2u7yyo5vql6" path="res://images/00046-1991569093.png" id="2_16oig"]
+[ext_resource type="Script" uid="uid://bsfnim3yiaj3i" path="res://chat.gd" id="1_f7oge"]
 [ext_resource type="Texture2D" uid="uid://dey8lpwhodhxl" path="res://images/red_potion.png" id="3_f6k1y"]
 [ext_resource type="Texture2D" uid="uid://bo76e0gfsfyl" path="res://images/orange_potion.png" id="3_i6d4h"]
 [ext_resource type="Texture2D" uid="uid://b6n88gaf1tpmq" path="res://images/blue_potion.png" id="4_2gslt"]
@@ -46,10 +45,7 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 
 [node name="ChatModel" type="NobodyWhoModel" parent="."]
-model_path = "res://Qwen2.5-7B-Instruct-Q6_K_L.gguf"
-
-[node name="EmbeddingModel" type="NobodyWhoModel" parent="."]
-model_path = "res://bge-m3-q8_0.gguf"
+model_path = "res://Llama-3.2-3B-Instruct-Q4_K_M.gguf"
 
 [node name="NobodyWhoChat" type="NobodyWhoChat" parent="." node_paths=PackedStringArray("model_node")]
 model_node = NodePath("../ChatModel")
@@ -79,13 +75,8 @@ Stick to answering questions that the user asks.
 Remember to answer very briefly, max two or three sentencs."
 script = ExtResource("1_f7oge")
 
-[node name="NobodyWhoEmbedding" type="NobodyWhoEmbedding" parent="." node_paths=PackedStringArray("model_node")]
-model_node = NodePath("../EmbeddingModel")
-unique_name_in_owner = true
-
 [node name="Background" type="Sprite2D" parent="."]
 position = Vector2(640, 360)
-texture = ExtResource("2_16oig")
 
 [node name="PotionSprites" type="PanelContainer" parent="."]
 layout_mode = 0
@@ -181,6 +172,30 @@ horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
 
+[node name="Loading" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Loading"]
+layout_mode = 2
+
+[node name="Stage" type="Label" parent="Loading/VBox"]
+layout_mode = 2
+text = "Press LOAD MODEL to start"
+horizontal_alignment = 1
+
+[node name="Progress" type="ProgressBar" parent="Loading/VBox"]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+
+[node name="LoadModelButton" type="Button" parent="Loading/VBox"]
+layout_mode = 2
+text = "LOAD MODEL"
+
 [node name="ConfirmBox" type="PanelContainer" parent="."]
 unique_name_in_owner = true
 visible = false
@@ -226,5 +241,6 @@ text = "No"
 [connection signal="response_updated" from="NobodyWhoChat" to="NobodyWhoChat" method="_on_response_updated"]
 [connection signal="text_submitted" from="ChatBox/HBoxContainer/MarginContainer/TextEdit" to="NobodyWhoChat" method="_on_text_edit_text_submitted"]
 [connection signal="pressed" from="ChatBox/HBoxContainer/MarginContainer2/SendButton" to="NobodyWhoChat" method="_on_send_button_pressed"]
+[connection signal="pressed" from="Loading/VBox/LoadModelButton" to="NobodyWhoChat" method="_on_load_model_pressed"]
 [connection signal="pressed" from="ConfirmBox/MarginContainer/VBoxContainer/YesButton" to="NobodyWhoChat" method="_on_yes_button_pressed"]
 [connection signal="pressed" from="ConfirmBox/MarginContainer/VBoxContainer/NoButton" to="NobodyWhoChat" method="_on_no_button_pressed"]

@@ -12,7 +12,7 @@ config_version=5
 
 config/name="NobodyWho Shop Demo"
 run/main_scene="res://world.tscn"
-config/features=PackedStringArray("4.3", "Forward Plus")
+config/features=PackedStringArray("4.4", "Forward Plus")
 config/icon="res://icon.svg"
 
 [display]
@@ -20,3 +20,7 @@ config/icon="res://icon.svg"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/resizable=false
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true
