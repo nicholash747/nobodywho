@@ -737,6 +737,7 @@ version = "5.3.1"
 dependencies = [
  "godot",
  "nobodywho",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",

@@ -1,4 +1,7 @@
 mod sampler_resource;
+mod metadata;
+mod mobile_loading;
+mod model_extensions;
 
 use godot::classes::{INode, ProjectSettings, Os, FileAccess, DirAccess, file_access::ModeFlags};
 use godot::global::Error;
@@ -39,11 +42,12 @@ struct NobodyWhoModel {
     use_gpu_if_available: bool,
 
     model: Option<llm::Model>,
+    base: Base<Node>,
 }
 
 #[godot_api]
 impl INode for NobodyWhoModel {
-    fn init(_base: Base<Node>) -> Self {
+    fn init(base: Base<Node>) -> Self {
         // default values to show in godot editor
         let model_path: String = "model.gguf".into();
 
@@ -51,12 +55,22 @@ impl INode for NobodyWhoModel {
             model_path: model_path.into(),
             use_gpu_if_available: true,
             model: None,
+            base,
         }
     }
 }
 
 #[godot_api]
 impl NobodyWhoModel {
+    #[signal]
+    fn progress_changed(progress: f32);
+
+    #[signal]
+    fn loading_completed();
+
+    #[signal]
+    fn model_ready();
+
     // memoized model loader
     fn get_model(&mut self) -> Result<llm::Model, llm::LoadModelError> {
         if let Some(model) = &self.model {
@@ -84,8 +98,13 @@ impl NobodyWhoModel {
                 info!("Exported project mode - extracted model to: {}", extracted_path);
                 extracted_path
             }
+        } else if self.model_path.to_string().starts_with("user://") {
+            // Handle user:// paths by globalizing them
+            let globalized = project_settings.globalize_path(&self.model_path.clone());
+            info!("Globalizing user:// path: {} -> {}", self.model_path, globalized);
+            globalized.into()
         } else {
-            // Not a res:// path, use as-is
+            // Not a special path, use as-is
             let path = self.model_path.to_string();
             info!("Using absolute path: {}", path);
             path
@@ -184,6 +203,84 @@ impl NobodyWhoModel {
         
         info!("Successfully extracted model to: {}", target_path);
         Ok(target_path.to_string())
+    }
+
+    #[func]
+    /// Asynchronously loads a model from the source path to the destination path.
+    /// Emits progress_changed signal with progress (0-100) and loading_completed when done.
+    fn load_model_asynchronously(&mut self, source_path: GString, dest_path: GString) {
+        // Convert GString to String for Path operations
+        let source_path_str: String = source_path.to_string();
+        let dest_path_str: String = dest_path.to_string();
+        
+        // Create a unique key for this model based on its destination path
+        let model_key = if let Some(filename) = std::path::Path::new(&dest_path_str).file_name() {
+            filename.to_string_lossy().to_string()
+        } else {
+            "unknown_model".to_string()
+        };
+
+        // Check if source file exists using Godot's FileAccess
+        let source_exists = FileAccess::file_exists(&source_path);
+
+        if !source_exists {
+            error!("Source file does not exist: {}", source_path_str);
+            return;
+        }
+
+        // Get project settings for metadata path
+        let project_settings = ProjectSettings::singleton();
+        let metadata_path = project_settings.globalize_path("user://model_metadata.json").to_string();
+
+        // Check if we need to dump the model based on metadata
+        if !metadata::should_dump_model(&source_path_str, &dest_path_str, &metadata_path, &model_key) {
+            // Model is up to date, emit completion immediately
+            self.base_mut().emit_signal("loading_completed", &[]);
+            return;
+        }
+
+        // Create loader with paths
+        let mut loader = metadata::ModelLoader::new(source_path.to_string(), dest_path.to_string());
+        let instance_id = self.base().instance_id();
+        
+        // Start a thread to monitor the loader's progress
+        std::thread::spawn(move || {
+            // Start the actual loading process
+            loader.start_loading();
+            
+            let mut last_progress = -1.0;
+            let mut stall_count = 0;
+            
+            // Monitor progress
+            while !loader.is_completed() {
+                let progress = loader.get_progress() * 100.0; // Convert back to percentage
+                
+                // Only emit if progress has changed
+                if progress != last_progress {
+                    let mut obj = Gd::<NobodyWhoModel>::from_instance_id(instance_id);
+                    obj.emit_signal("progress_changed", &[Variant::from(progress)]);
+                    last_progress = progress;
+                    stall_count = 0;
+                } else {
+                    stall_count += 1;
+                    // If progress hasn't changed for 50 checks (5 seconds), assume something went wrong
+                    if stall_count > 50 {
+                        let mut obj = Gd::<NobodyWhoModel>::from_instance_id(instance_id);
+                        obj.emit_signal("loading_completed", &[]);
+                        return;
+                    }
+                }
+                
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            
+            // Wait for the loader thread to complete
+            loader.wait_for_completion();
+            
+            // Emit completion signal
+            let mut obj = Gd::<NobodyWhoModel>::from_instance_id(instance_id);
+            obj.emit_signal("loading_completed", &[]);
+        });
     }
 }
 
