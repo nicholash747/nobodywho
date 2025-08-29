@@ -46,11 +46,14 @@ MACOS_SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
 MACOS_SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
 MIN_MACOS_VERSION="10.15"
 
-# Clean previous builds
+# Clean previous builds (preserve incremental artifacts)
 echo "Cleaning previous builds..."
 rm -rf "$PROJECT_ROOT/target/universal-macos"
-rm -rf "$PROJECT_ROOT/target/*/debug/build"
-rm -rf "$PROJECT_ROOT/target/*/release/build"
+# Only clean final artifacts, preserve incremental build cache
+rm -f "$PROJECT_ROOT/target/debug/libnobodywho_godot.dylib"
+rm -f "$PROJECT_ROOT/target/debug/libnobodywho-debug.dylib"
+rm -f "$PROJECT_ROOT/target/release/libnobodywho_godot.dylib"
+rm -f "$PROJECT_ROOT/target/release/libnobodywho-release.dylib"
 
 # Create directories
 mkdir -p "$PROJECT_ROOT/target/universal-macos/frameworks"

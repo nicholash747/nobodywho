@@ -119,11 +119,14 @@ done
 
 echo "Using bundle identifier: $BUNDLE_ID"
 
-# Clean previous builds
+# Clean previous builds (preserve incremental artifacts)
 echo "Cleaning previous builds..."
 rm -rf "$PROJECT_ROOT/target/universal-ios"
-rm -rf "$PROJECT_ROOT/target/aarch64-apple-ios/debug/build"
-rm -rf "$PROJECT_ROOT/target/aarch64-apple-ios/release/build"
+# Only clean final artifacts, preserve incremental build cache
+rm -f "$PROJECT_ROOT/target/aarch64-apple-ios/debug/libnobodywho_godot.dylib"
+rm -f "$PROJECT_ROOT/target/aarch64-apple-ios/debug/libnobodywho-debug.dylib"
+rm -f "$PROJECT_ROOT/target/aarch64-apple-ios/release/libnobodywho_godot.dylib" 
+rm -f "$PROJECT_ROOT/target/aarch64-apple-ios/release/libnobodywho-release.dylib"
 
 # Setup llama.cpp dependency
 # echo "Setting up llama.cpp dependency..."
