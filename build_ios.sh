@@ -26,6 +26,20 @@ fi
 echo "Changing to nobodywho directory for building..."
 cd "$NOBODYWHO_DIR"
 
+# Set Cargo optimization environment variables
+export CARGO_INCREMENTAL=1
+export CARGO_TARGET_DIR="$PROJECT_ROOT/target"
+
+# Determine optimal number of parallel jobs (use 75% of available cores)
+CPU_CORES=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
+PARALLEL_JOBS=$((CPU_CORES * 3 / 4))
+if [ $PARALLEL_JOBS -lt 2 ]; then
+    PARALLEL_JOBS=2
+fi
+
+echo "Using $PARALLEL_JOBS parallel build jobs (from $CPU_CORES CPU cores)"
+echo "Cargo target directory: $CARGO_TARGET_DIR"
+
 # Setup variables
 FRAMEWORK_NAME="nobodywho"
 IOS_SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
@@ -107,20 +121,20 @@ echo "Using bundle identifier: $BUNDLE_ID"
 
 # Clean previous builds
 echo "Cleaning previous builds..."
-rm -rf target/universal-ios
-rm -rf target/aarch64-apple-ios/debug/build
-rm -rf target/aarch64-apple-ios/release/build
+rm -rf "$PROJECT_ROOT/target/universal-ios"
+rm -rf "$PROJECT_ROOT/target/aarch64-apple-ios/debug/build"
+rm -rf "$PROJECT_ROOT/target/aarch64-apple-ios/release/build"
 
 # Setup llama.cpp dependency
 # echo "Setting up llama.cpp dependency..."
 # setup_llama_cpp
 
 # Create directories
-mkdir -p target/universal-ios/frameworks
+mkdir -p "$PROJECT_ROOT/target/universal-ios/frameworks"
 
 # Create framework directory structure for debug and release
-mkdir -p target/universal-ios/frameworks/nobodywho-debug.framework/Headers
-mkdir -p target/universal-ios/frameworks/nobodywho-release.framework/Headers
+mkdir -p "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-debug.framework/Headers"
+mkdir -p "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-release.framework/Headers"
 
 # Function to create Info.plist
 create_info_plist() {
@@ -165,11 +179,11 @@ EOF
 }
 
 # Create Info.plist files
-create_info_plist "target/universal-ios/frameworks/nobodywho-debug.framework/Info.plist" "nobodywho-debug"
-create_info_plist "target/universal-ios/frameworks/nobodywho-release.framework/Info.plist" "nobodywho-release"
+create_info_plist "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-debug.framework/Info.plist" "nobodywho-debug"
+create_info_plist "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-release.framework/Info.plist" "nobodywho-release"
 
 # Create exports file
-echo "_gdext_rust_init" > target/exports.txt
+echo "_gdext_rust_init" > "$PROJECT_ROOT/target/exports.txt"
 
 # Determine Clang runtime directory (for compiler-rt libs) and set Rust link args
 RESOURCE_DIR="$(xcrun --sdk iphoneos clang -print-resource-dir)"
@@ -190,7 +204,7 @@ SDKROOT=$IOS_SDK_PATH \
 IPHONEOS_DEPLOYMENT_TARGET=$MIN_IOS_VERSION \
 CFLAGS="-isysroot $IOS_SDK_PATH -mios-version-min=$MIN_IOS_VERSION -target arm64-apple-ios -g" \
 CXXFLAGS="-isysroot $IOS_SDK_PATH -mios-version-min=$MIN_IOS_VERSION -target arm64-apple-ios -g" \
-cargo build -p nobodywho-godot --target aarch64-apple-ios
+cargo build -p nobodywho-godot --target aarch64-apple-ios -j $PARALLEL_JOBS
 
 # Build for iOS arm64 (release)
 echo "Building for iOS arm64 (release)..."
@@ -198,7 +212,7 @@ SDKROOT=$IOS_SDK_PATH \
 IPHONEOS_DEPLOYMENT_TARGET=$MIN_IOS_VERSION \
 CFLAGS="-isysroot $IOS_SDK_PATH -mios-version-min=$MIN_IOS_VERSION -target arm64-apple-ios -g" \
 CXXFLAGS="-isysroot $IOS_SDK_PATH -mios-version-min=$MIN_IOS_VERSION -target arm64-apple-ios -g" \
-cargo build -p nobodywho-godot --target aarch64-apple-ios --release
+cargo build -p nobodywho-godot --target aarch64-apple-ios --release -j $PARALLEL_JOBS
 
 # Function to process dynamic library and fix symbols
 process_library() {
@@ -258,34 +272,34 @@ process_library() {
 
 # Process libraries
 echo "Processing arm64 libraries..."
-process_library "target/aarch64-apple-ios/debug/libnobodywho_godot.dylib" \
-    "target/aarch64-apple-ios/debug/libnobodywho-debug.dylib" \
+process_library "$PROJECT_ROOT/target/aarch64-apple-ios/debug/libnobodywho_godot.dylib" \
+    "$PROJECT_ROOT/target/aarch64-apple-ios/debug/libnobodywho-debug.dylib" \
     true
 
-process_library "target/aarch64-apple-ios/release/libnobodywho_godot.dylib" \
-    "target/aarch64-apple-ios/release/libnobodywho-release.dylib" \
+process_library "$PROJECT_ROOT/target/aarch64-apple-ios/release/libnobodywho_godot.dylib" \
+    "$PROJECT_ROOT/target/aarch64-apple-ios/release/libnobodywho-release.dylib" \
     false
 
 # Copy files to final location with proper names
 echo "Copying files to final location..."
-cp "target/aarch64-apple-ios/debug/libnobodywho-debug.dylib" "target/universal-ios/frameworks/nobodywho-debug.framework/nobodywho-debug"
-cp "target/aarch64-apple-ios/release/libnobodywho-release.dylib" "target/universal-ios/frameworks/nobodywho-release.framework/nobodywho-release"
+cp "$PROJECT_ROOT/target/aarch64-apple-ios/debug/libnobodywho-debug.dylib" "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-debug.framework/nobodywho-debug"
+cp "$PROJECT_ROOT/target/aarch64-apple-ios/release/libnobodywho-release.dylib" "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-release.framework/nobodywho-release"
 
 # Copy debug symbols
-cp -R "target/aarch64-apple-ios/debug/libnobodywho-debug.dylib.dSYM" "target/universal-ios/frameworks/nobodywho-debug.framework.dSYM"
-cp -R "target/aarch64-apple-ios/release/libnobodywho-release.dylib.dSYM" "target/universal-ios/frameworks/nobodywho-release.framework.dSYM"
+cp -R "$PROJECT_ROOT/target/aarch64-apple-ios/debug/libnobodywho-debug.dylib.dSYM" "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-debug.framework.dSYM"
+cp -R "$PROJECT_ROOT/target/aarch64-apple-ios/release/libnobodywho-release.dylib.dSYM" "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-release.framework.dSYM"
 
 # Set permissions
-chmod 755 target/universal-ios/frameworks/nobodywho-debug.framework/nobodywho-debug
-chmod 755 target/universal-ios/frameworks/nobodywho-release.framework/nobodywho-release
+chmod 755 "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-debug.framework/nobodywho-debug"
+chmod 755 "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-release.framework/nobodywho-release"
 
 # Sign the frameworks
-codesign --force --sign - --timestamp=none target/universal-ios/frameworks/nobodywho-debug.framework
-codesign --force --sign - --timestamp=none target/universal-ios/frameworks/nobodywho-release.framework
+codesign --force --sign - --timestamp=none "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-debug.framework"
+codesign --force --sign - --timestamp=none "$PROJECT_ROOT/target/universal-ios/frameworks/nobodywho-release.framework"
 
-# Update gdextension file to point to the new framework locations
-sed -i '' 's|res://addons/nobodywho/nobodywho-universal-apple-ios-debug.dylib|@rpath/nobodywho-debug.framework/nobodywho-debug|g' godot/nobodywho.gdextension
-sed -i '' 's|res://addons/nobodywho/nobodywho-universal-apple-ios-release.dylib|@rpath/nobodywho-release.framework/nobodywho-release|g' godot/nobodywho.gdextension
+# Copy the gdextension file to demo-game (it already has the correct paths)
+echo "Copying gdextension file to demo-game..."
+cp "godot/nobodywho.gdextension" "$PROJECT_ROOT/demo-game/addons/"
 
 # Change back to the project root directory
 echo "Changing back to project root directory..."

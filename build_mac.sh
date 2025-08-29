@@ -23,6 +23,21 @@ fi
 # Change to the nobodywho directory for building
 echo "Changing to nobodywho directory for building..."
 cd "$NOBODYWHO_DIR"
+
+# Set Cargo optimization environment variables
+export CARGO_INCREMENTAL=1
+export CARGO_TARGET_DIR="$PROJECT_ROOT/target"
+
+# Determine optimal number of parallel jobs (use 75% of available cores)
+CPU_CORES=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
+PARALLEL_JOBS=$((CPU_CORES * 3 / 4))
+if [ $PARALLEL_JOBS -lt 2 ]; then
+    PARALLEL_JOBS=2
+fi
+
+echo "Using $PARALLEL_JOBS parallel build jobs (from $CPU_CORES CPU cores)"
+echo "Cargo target directory: $CARGO_TARGET_DIR"
+
 set -x
 
 # Setup variables
@@ -33,19 +48,19 @@ MIN_MACOS_VERSION="10.15"
 
 # Clean previous builds
 echo "Cleaning previous builds..."
-rm -rf target/universal-macos
-rm -rf target/*/debug/build
-rm -rf target/*/release/build
+rm -rf "$PROJECT_ROOT/target/universal-macos"
+rm -rf "$PROJECT_ROOT/target/*/debug/build"
+rm -rf "$PROJECT_ROOT/target/*/release/build"
 
 # Create directories
-mkdir -p target/universal-macos/frameworks
+mkdir -p "$PROJECT_ROOT/target/universal-macos/frameworks"
 
 # Create framework directory structure for debug and release
-mkdir -p target/universal-macos/frameworks/nobodywho-debug.framework/Headers
-mkdir -p target/universal-macos/frameworks/nobodywho-release.framework/Headers
+mkdir -p "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-debug.framework/Headers"
+mkdir -p "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-release.framework/Headers"
 
 # Create debug and release Info.plist files
-cat > target/universal-macos/frameworks/nobodywho-debug.framework/Info.plist << EOF
+cat > "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-debug.framework/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -76,7 +91,7 @@ cat > target/universal-macos/frameworks/nobodywho-debug.framework/Info.plist << 
 </plist>
 EOF
 
-cat > target/universal-macos/frameworks/nobodywho-release.framework/Info.plist << EOF
+cat > "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-release.framework/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -108,15 +123,15 @@ cat > target/universal-macos/frameworks/nobodywho-release.framework/Info.plist <
 EOF
 
 # Create exports file
-echo "_gdext_rust_init" > target/exports.txt
+echo "_gdext_rust_init" > "$PROJECT_ROOT/target/exports.txt"
 
 # Build for macOS (debug)
 echo "Building for macOS (debug)..."
-cargo build -p nobodywho-godot
+cargo build -p nobodywho-godot -j $PARALLEL_JOBS
 
 # Build for macOS (release)
 echo "Building for macOS (release)..."
-cargo build -p nobodywho-godot --release
+cargo build -p nobodywho-godot --release -j $PARALLEL_JOBS
 
 # Function to process dynamic library and fix symbols
 process_library() {
@@ -173,27 +188,30 @@ process_library() {
 
 # Process libraries
 echo "Processing libraries..."
-process_library "target/debug/libnobodywho_godot.dylib" \
-    "target/debug/libnobodywho-debug.dylib" \
+process_library "$PROJECT_ROOT/target/debug/libnobodywho_godot.dylib" \
+    "$PROJECT_ROOT/target/debug/libnobodywho-debug.dylib" \
     true
 
-process_library "target/release/libnobodywho_godot.dylib" \
-    "target/release/libnobodywho-release.dylib" \
+process_library "$PROJECT_ROOT/target/release/libnobodywho_godot.dylib" \
+    "$PROJECT_ROOT/target/release/libnobodywho-release.dylib" \
     false
 
 # Copy files to final location with proper names
 echo "Copying files to final location..."
-cp "target/debug/libnobodywho-debug.dylib" "target/universal-macos/frameworks/nobodywho-debug.framework/nobodywho-debug"
-cp "target/release/libnobodywho-release.dylib" "target/universal-macos/frameworks/nobodywho-release.framework/nobodywho-release"
+cp "$PROJECT_ROOT/target/debug/libnobodywho-debug.dylib" "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-debug.framework/nobodywho-debug"
+cp "$PROJECT_ROOT/target/release/libnobodywho-release.dylib" "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-release.framework/nobodywho-release"
 
 # Copy debug symbols
-cp -R "target/debug/libnobodywho-debug.dylib.dSYM" "target/universal-macos/frameworks/nobodywho-debug.framework/nobodywho-debug.dSYM"
-cp -R "target/release/libnobodywho-release.dylib.dSYM" "target/universal-macos/frameworks/nobodywho-release.framework/nobodywho-release.dSYM"
+cp -R "$PROJECT_ROOT/target/debug/libnobodywho-debug.dylib.dSYM" "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-debug.framework/nobodywho-debug.dSYM"
+cp -R "$PROJECT_ROOT/target/release/libnobodywho-release.dylib.dSYM" "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-release.framework/nobodywho-release.dSYM"
 
 # Set permissions
-chmod 755 target/universal-macos/frameworks/nobodywho-debug.framework/nobodywho-debug
-chmod 755 target/universal-macos/frameworks/nobodywho-release.framework/nobodywho-release
+chmod 755 "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-debug.framework/nobodywho-debug"
+chmod 755 "$PROJECT_ROOT/target/universal-macos/frameworks/nobodywho-release.framework/nobodywho-release"
 
+# Copy the gdextension file to demo-game (it already has the correct paths)
+echo "Copying gdextension file to demo-game..."
+cp "godot/nobodywho.gdextension" "$PROJECT_ROOT/demo-game/addons/"
 
 echo "macOS build completed successfully!"
 

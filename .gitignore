@@ -5,3 +5,4 @@
 .direnv/
 target/
 demo-game/.godot/
+.DS_Store

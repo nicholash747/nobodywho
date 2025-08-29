@@ -6,10 +6,10 @@ set -e
 # Enable debug output
 set -x
 
-# Script to copy iOS build artifacts from nobodywho/target to demo-game/addons/nobodywho/
+# Script to copy iOS build artifacts from target to demo-game/addons/nobodywho/
 
 # Source and destination paths
-SOURCE_DIR="nobodywho/target/universal-ios"
+SOURCE_DIR="target/universal-ios"
 DEST_DIR="demo-game/addons/nobodywho/universal-ios"
 
 echo "Copying iOS build artifacts..."
@@ -37,7 +37,7 @@ cp -R "$SOURCE_DIR"/* "$DEST_DIR/"
 # Also copy the gdextension file
 if [ -f "nobodywho/godot/nobodywho.gdextension" ]; then
     echo "Copying gdextension file..."
-    cp "nobodywho/godot/nobodywho.gdextension" "demo-game/addons/nobodywho/"
+    cp "nobodywho/godot/nobodywho.gdextension" "demo-game/addons/"
 else
     echo "Warning: nobodywho/godot/nobodywho.gdextension not found"
 fi

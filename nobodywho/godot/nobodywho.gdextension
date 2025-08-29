@@ -10,8 +10,10 @@ windows.debug.x86_64 =   "res://addons/nobodywho/nobodywho-godot-x86_64-pc-windo
 windows.release.x86_64 = "res://addons/nobodywho/nobodywho-godot-x86_64-pc-windows-msvc-release.dll"
 macos.debug =            "res://addons/nobodywho/nobodywho-godot-x86_64-apple-darwin-debug.dylib"
 macos.release =          "res://addons/nobodywho/nobodywho-godot-x86_64-apple-darwin-release.dylib"
-macos.debug.arm64 =      "res://addons/nobodywho/nobodywho-godot-aarch64-apple-darwin-debug.dylib"
-macos.release.arm64 =    "res://addons/nobodywho/nobodywho-godot-aarch64-apple-darwin-release.dylib"
+macos.debug.arm64 =      "res://addons/nobodywho/universal-macos/frameworks/nobodywho-debug.framework"
+macos.release.arm64 =    "res://addons/nobodywho/universal-macos/frameworks/nobodywho-release.framework"
+ios.debug =              "res://addons/nobodywho/universal-ios/frameworks/nobodywho-debug.framework"
+ios.release =            "res://addons/nobodywho/universal-ios/frameworks/nobodywho-release.framework"
 
 [icons]
 NobodyWhoModel =            "res://addons/nobodywho/icon.svg"

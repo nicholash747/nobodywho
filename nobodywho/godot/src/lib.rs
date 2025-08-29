@@ -1,6 +1,7 @@
 mod sampler_resource;
 
-use godot::classes::{INode, ProjectSettings, Os};
+use godot::classes::{INode, ProjectSettings, Os, FileAccess, DirAccess, file_access::ModeFlags};
+use godot::global::Error;
 use godot::prelude::*;
 use nobodywho::{chat_state, llm, sampler_config};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,6 +66,8 @@ impl NobodyWhoModel {
         set_log_level("debug");
         let project_settings = ProjectSettings::singleton();
         
+        info!("Checking model path");
+
         // Handle path resolution for both editor and exported projects
         let model_path_string: String = if self.model_path.to_string().starts_with("res://") {
             // Check if we're running in editor or exported project
@@ -72,17 +75,14 @@ impl NobodyWhoModel {
             if os.has_feature("editor") {
                 // Running from editor - use globalize_path
                 let globalized = project_settings.globalize_path(&self.model_path.clone());
-                info!("Editor mode - globalized path: {}", globalized);
+                info!("Editor mode --- globalized path: {}", globalized);
                 globalized.into()
             } else {
-                // Running from exported project - prepend executable base directory
-                let executable_path = os.get_executable_path();
-                let base_dir = executable_path.get_base_dir();
-                let path_part = self.model_path.to_string().trim_start_matches("res://").to_string();
-                let joined_path = base_dir.path_join(&path_part);
-                let final_path = joined_path.to_string();
-                info!("Exported project mode - executable base: {}, final path: {}", base_dir, final_path);
-                final_path
+                // Running from exported project - extract model from pck to user directory
+                let model_filename = self.model_path.to_string().trim_start_matches("res://").to_string();
+                let extracted_path = self.extract_model_from_pck(&model_filename)?;
+                info!("Exported project mode - extracted model to: {}", extracted_path);
+                extracted_path
             }
         } else {
             // Not a res:// path, use as-is
@@ -134,6 +134,56 @@ impl NobodyWhoModel {
     /// Valid arguments are "TRACE", "DEBUG", "INFO", "WARN", and "ERROR".
     fn set_log_level(level: String) {
         set_log_level(&level);
+    }
+    
+    /// Extracts a model file from the pck to a user-accessible directory
+    fn extract_model_from_pck(&self, model_filename: &str) -> Result<String, llm::LoadModelError> {
+        // Get user data directory (this will be accessible on iOS)
+        let user_data_dir = Os::singleton().get_user_data_dir();
+        let models_dir = user_data_dir.path_join("models");
+        
+        // Create models directory if it doesn't exist
+        let mut dir_access = DirAccess::open(&user_data_dir).ok_or_else(|| {
+            llm::LoadModelError::InvalidModel("Failed to access user data directory".to_string())
+        })?;
+        
+        if !dir_access.dir_exists(&models_dir) {
+            // make_dir_recursive returns Error, not Result
+            let result = dir_access.make_dir_recursive(&models_dir);
+            if result != Error::OK {
+                return Err(llm::LoadModelError::InvalidModel("Failed to create models directory".to_string()));
+            }
+        }
+        
+        // Check if model already exists in user directory
+        let target_path = models_dir.path_join(model_filename);
+        if FileAccess::file_exists(&target_path) {
+            info!("Model already exists at: {}", target_path);
+            return Ok(target_path.to_string());
+        }
+        
+        // Extract model from pck
+        let source_path = format!("res://{}", model_filename);
+        let file_access = FileAccess::open(&source_path, ModeFlags::READ).ok_or_else(|| {
+            llm::LoadModelError::InvalidModel(format!("Failed to open model file: {}", source_path))
+        })?;
+        
+        let file_size = file_access.get_length();
+        // Convert u64 to i64 for get_buffer, and handle PackedByteArray correctly
+        let packed_buffer = file_access.get_buffer(file_size.try_into().unwrap_or(0));
+        let buffer: Vec<u8> = packed_buffer.to_vec();
+        
+        // Write to user directory
+        let mut target_file_access = FileAccess::open(&target_path, ModeFlags::WRITE).ok_or_else(|| {
+            llm::LoadModelError::InvalidModel(format!("Failed to create target file: {}", target_path))
+        })?;
+        
+        // Convert Vec<u8> to PackedByteArray for store_buffer
+        let packed_target_buffer = godot::builtin::PackedByteArray::from_iter(buffer.iter().copied());
+        target_file_access.store_buffer(&packed_target_buffer);
+        
+        info!("Successfully extracted model to: {}", target_path);
+        Ok(target_path.to_string())
     }
 }
 
