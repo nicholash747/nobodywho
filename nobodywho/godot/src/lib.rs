@@ -234,8 +234,8 @@ impl NobodyWhoModel {
 
         // Check if we need to dump the model based on metadata
         if !metadata::should_dump_model(&source_path_str, &dest_path_str, &metadata_path, &model_key) {
-            // Model is up to date, emit completion immediately
-            self.base_mut().emit_signal("loading_completed", &[]);
+            // Model is up to date, emit completion immediately using call_deferred for consistency
+            self.base_mut().call_deferred("emit_signal", &[Variant::from("loading_completed")]);
             return;
         }
 
@@ -258,7 +258,7 @@ impl NobodyWhoModel {
                 // Only emit if progress has changed
                 if progress != last_progress {
                     let mut obj = Gd::<NobodyWhoModel>::from_instance_id(instance_id);
-                    obj.emit_signal("progress_changed", &[Variant::from(progress)]);
+                    obj.call_deferred("emit_signal", &[Variant::from("progress_changed"), Variant::from(progress)]);
                     last_progress = progress;
                     stall_count = 0;
                 } else {
@@ -266,7 +266,7 @@ impl NobodyWhoModel {
                     // If progress hasn't changed for 50 checks (5 seconds), assume something went wrong
                     if stall_count > 50 {
                         let mut obj = Gd::<NobodyWhoModel>::from_instance_id(instance_id);
-                        obj.emit_signal("loading_completed", &[]);
+                        obj.call_deferred("emit_signal", &[Variant::from("loading_completed")]);
                         return;
                     }
                 }
@@ -277,9 +277,9 @@ impl NobodyWhoModel {
             // Wait for the loader thread to complete
             loader.wait_for_completion();
             
-            // Emit completion signal
+            // Emit completion signal using call_deferred for thread safety
             let mut obj = Gd::<NobodyWhoModel>::from_instance_id(instance_id);
-            obj.emit_signal("loading_completed", &[]);
+            obj.call_deferred("emit_signal", &[Variant::from("loading_completed")]);
         });
     }
 }

@@ -46,7 +46,7 @@ IOS_SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
 IOS_SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
 MIN_IOS_VERSION="14.0"
 
-# llama.cpp configuration
+# llama.cpp configuration with iOS optimizations
 # To update the commit hash:
 # 1. Visit https://github.com/ggerganov/llama.cpp/commits/master
 # 2. Choose a stable commit (preferably one that's been tested)
@@ -55,6 +55,11 @@ MIN_IOS_VERSION="14.0"
 #    - Short hash (e.g., 7a2c913)
 LLAMA_CPP_REPO="https://github.com/ggerganov/llama.cpp.git"
 LLAMA_CPP_REV="7a2c913e66353362d7f28d612fd3c9d51a831eda"  # Full hash for precise version control
+
+# iOS-specific Metal optimizations
+echo "Configuring iOS Metal optimizations..."
+export GGML_METAL=1
+export GGML_METAL_NDEBUG=1
 
 # Default bundle identifier (can be overridden)
 BUNDLE_ID="${BUNDLE_ID:-org.godot.nobodywho}"

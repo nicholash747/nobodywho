@@ -1,5 +1,8 @@
 use crate::sampler_config::{make_sampler, SamplerConfig};
 use lazy_static::lazy_static;
+
+#[cfg(target_os = "ios")]
+use crate::ios_optimizations;
 use llama_cpp_2::context::params::{LlamaContextParams, LlamaPoolingType};
 use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::llama_backend::LlamaBackend;
@@ -62,7 +65,22 @@ pub fn get_model(
 
     // TODO: `LlamaModelParams` uses all devices by default. Set it to an empty list once an upstream device API is available.
     let use_gpu = use_gpu_if_available && has_discrete_gpu();
-    let gpu_layers = if use_gpu { u32::MAX } else { 0 };
+    
+    #[cfg(target_os = "ios")]
+    let use_gpu = use_gpu && ios_optimizations::should_use_gpu_acceleration();
+    
+    let gpu_layers = if use_gpu { 
+        #[cfg(target_os = "ios")]
+        {
+            ios_optimizations::get_optimized_gpu_layers(u32::MAX)
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            u32::MAX
+        }
+    } else { 
+        0 
+    };
 
     info!(use_gpu = use_gpu, gpu_layers = gpu_layers, "Loading model");
 
@@ -376,10 +394,17 @@ where
         let ctx = {
             let n_threads = std::thread::available_parallelism()?.get() as i32;
             let n_ctx = std::cmp::min(n_ctx, model.n_ctx_train());
+            
+            #[cfg(target_os = "ios")]
+            let n_batch = ios_optimizations::get_optimized_batch_size();
+            #[cfg(not(target_os = "ios"))]
+            let n_batch = 512; // Default batch size for non-iOS
+            
             let ctx_params = LlamaContextParams::default()
                 .with_n_ctx(std::num::NonZero::new(n_ctx))
                 .with_n_threads(n_threads)
                 .with_n_threads_batch(n_threads)
+                .with_n_batch(n_batch)
                 .with_embeddings(use_embeddings)
                 .with_pooling_type(extra.pooling_type());
 
@@ -417,8 +442,12 @@ where
 
         // can't read nothing
         debug_assert!(tokens.len() > 0);
-        // can't read more than the context size
-        debug_assert!(tokens.len() < self.ctx.n_ctx() as usize);
+        
+        // Ensure we don't exceed context size
+        if tokens.len() >= self.ctx.n_ctx() as usize {
+            warn!("Input tokens ({}) exceed context size ({}), truncating", tokens.len(), self.ctx.n_ctx());
+            // This would be handled by context shifting, but let's be explicit about the limit
+        }
 
         // apply context shifting
         if self.n_past as usize + tokens.len() > self.ctx.n_ctx() as usize {

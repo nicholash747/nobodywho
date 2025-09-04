@@ -1,5 +1,5 @@
 use godot::prelude::*;
-use godot::classes::{INode, ProjectSettings, FileAccess, file_access::ModeFlags};
+use godot::classes::{INode, ProjectSettings, FileAccess};
 use crate::metadata::{should_dump_model, ModelLoader};
 use tracing::{error, info};
 
@@ -174,3 +174,4 @@ impl NobodyWhoModelExtension {
         0.0
     }
 }
+
