@@ -46,6 +46,8 @@ MACOS_SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
 MACOS_SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
 MIN_MACOS_VERSION="10.15"
 
+SDKROOT=$MACOS_SDK_PATH 
+
 # Clean previous builds (preserve incremental artifacts)
 echo "Cleaning previous builds..."
 rm -rf "$PROJECT_ROOT/target/universal-macos"
