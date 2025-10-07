@@ -95,10 +95,72 @@ pub struct Tool {
     pub function: Function,
 }
 
+#[derive(Debug, Deserialize, Clone, PartialEq)]
+#[serde(untagged)]
+pub enum ToolCall {
+    // Format from LLM output: {"name": "tool_name", "arguments": {...}}
+    Simple {
+        name: String,
+        arguments: serde_json::Value,
+    },
+    // Format expected by some templates: {"type": "function", "function": {"name": "...", "arguments": "..."}}
+    OpenAI {
+        r#type: String,
+        function: ToolCallFunction,
+    },
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
-pub struct ToolCall {
+pub struct ToolCallFunction {
     pub name: String,
-    pub arguments: serde_json::Value, // Flexible structure for arbitrary arguments
+    pub arguments: String, // JSON string for arguments
+}
+
+// Custom serialization to always output in OpenAI format for templates
+impl serde::Serialize for ToolCall {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        
+        let mut state = serializer.serialize_struct("ToolCall", 2)?;
+        state.serialize_field("type", "function")?;
+        
+        match self {
+            ToolCall::Simple { name, arguments } => {
+                // Convert to OpenAI format
+                let function = ToolCallFunction {
+                    name: name.clone(),
+                    arguments: serde_json::to_string(arguments).unwrap_or_default(),
+                };
+                state.serialize_field("function", &function)?;
+            }
+            ToolCall::OpenAI { function, .. } => {
+                state.serialize_field("function", function)?;
+            }
+        }
+        
+        state.end()
+    }
+}
+
+impl ToolCall {
+    pub fn name(&self) -> &str {
+        match self {
+            ToolCall::Simple { name, .. } => name,
+            ToolCall::OpenAI { function, .. } => &function.name,
+        }
+    }
+
+    pub fn arguments(&self) -> serde_json::Value {
+        match self {
+            ToolCall::Simple { arguments, .. } => arguments.clone(),
+            ToolCall::OpenAI { function, .. } => {
+                serde_json::from_str(&function.arguments).unwrap_or(serde_json::Value::Null)
+            }
+        }
+    }
 }
 
 pub struct ChatState {

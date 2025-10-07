@@ -65,11 +65,11 @@ pub fn get_model(
 
     // TODO: `LlamaModelParams` uses all devices by default. Set it to an empty list once an upstream device API is available.
     let use_gpu = use_gpu_if_available && has_discrete_gpu();
-    
+
     #[cfg(target_os = "ios")]
     let use_gpu = use_gpu && ios_optimizations::should_use_gpu_acceleration();
-    
-    let gpu_layers = if use_gpu { 
+
+    let gpu_layers = if use_gpu {
         #[cfg(target_os = "ios")]
         {
             ios_optimizations::get_optimized_gpu_layers(u32::MAX)
@@ -78,8 +78,8 @@ pub fn get_model(
         {
             u32::MAX
         }
-    } else { 
-        0 
+    } else {
+        0
     };
 
     info!(use_gpu = use_gpu, gpu_layers = gpu_layers, "Loading model");
@@ -136,7 +136,8 @@ fn apply_context_shifting(
         -n_discard,
     )?;
 
-    ctx.kv_cache_update();
+    // kv_cache_update() was removed from the API in newer versions
+    // The cache is now automatically updated
 
     debug!(target: "Context shifted", ?n_discard);
 
@@ -261,7 +262,6 @@ pub trait Stoppable {
 pub struct GenerationWorker {
     should_stop: Arc<AtomicBool>,
 }
-
 
 impl GenerationCapability for GenerationWorker {}
 impl Stoppable for GenerationWorker {
@@ -394,12 +394,12 @@ where
         let ctx = {
             let n_threads = std::thread::available_parallelism()?.get() as i32;
             let n_ctx = std::cmp::min(n_ctx, model.n_ctx_train());
-            
+
             #[cfg(target_os = "ios")]
             let n_batch = ios_optimizations::get_optimized_batch_size();
             #[cfg(not(target_os = "ios"))]
             let n_batch = 512; // Default batch size for non-iOS
-            
+
             let ctx_params = LlamaContextParams::default()
                 .with_n_ctx(std::num::NonZero::new(n_ctx))
                 .with_n_threads(n_threads)
@@ -442,10 +442,14 @@ where
 
         // can't read nothing
         debug_assert!(tokens.len() > 0);
-        
+
         // Ensure we don't exceed context size
         if tokens.len() >= self.ctx.n_ctx() as usize {
-            warn!("Input tokens ({}) exceed context size ({}), truncating", tokens.len(), self.ctx.n_ctx());
+            warn!(
+                "Input tokens ({}) exceed context size ({}), truncating",
+                tokens.len(),
+                self.ctx.n_ctx()
+            );
             // This would be handled by context shifting, but let's be explicit about the limit
         }
 

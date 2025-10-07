@@ -227,11 +227,14 @@ impl Tool {
     }
 }
 
-fn grammar_from_tools(tools: &[Tool]) -> Result<gbnf::Grammar, gbnf::JsonSchemaParseError> {
+fn grammar_from_tools(tools: &[Tool]) -> Result<gbnf::Grammar, gbnf::json::JsonSchemaParseError> {
+    debug!("🔧 Generating grammar for {} tools", tools.len());
+
     // get a json schema that describes the tool call for each tool
     let tool_call_schemas: serde_json::Value = tools
         .iter()
         .map(|tool| {
+            debug!("  Tool: '{}' - Schema: {:?}", tool.name, tool.json_schema);
             serde_json::json!(
                 {
                     "type": "object",
@@ -249,12 +252,16 @@ fn grammar_from_tools(tools: &[Tool]) -> Result<gbnf::Grammar, gbnf::JsonSchemaP
     let tool_call_schema = serde_json::json!(
         { "oneOf": tool_call_schemas }
     );
+    debug!("📝 Combined tool call schema: {}", tool_call_schema);
 
     // a GBNF grammar for the above
     let mut json_grammar = match gbnf::Grammar::from_json_schema(&tool_call_schema.to_string()) {
-        Ok(jg) => jg,
+        Ok(jg) => {
+            debug!("✅ Successfully generated base JSON grammar");
+            jg
+        }
         Err(e) => {
-            warn!("Failed generating grammar for tools. Probably because of a bad json schema: {e:?}.");
+            warn!("❌ Failed generating grammar for tools. Probably because of a bad json schema: {e:?}.");
             return Err(e);
         }
     };
@@ -321,6 +328,13 @@ fn grammar_from_tools(tools: &[Tool]) -> Result<gbnf::Grammar, gbnf::JsonSchemaP
 
     json_grammar.items.push(tool_call_rule);
     json_grammar.items.push(new_root_rule);
+
+    let grammar_string = json_grammar.to_string();
+    debug!("📋 Final GBNF grammar ({} chars):", grammar_string.len());
+    debug!(
+        "Grammar preview (first 500 chars): {}",
+        grammar_string.chars().take(500).collect::<String>()
+    );
 
     Ok(json_grammar)
 }
@@ -413,7 +427,7 @@ impl<'a> Worker<'_, ChatWorker> {
 
         // TODO: this is the token used by qwen3
         //       but e.g. deepseek uses "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>" instead.
-        //       we need to support multiple different tool call begin tokens
+        //       Llama 3.2 might use different tokens - let's detect based on model
         let tool_call_begin = "<tool_call>";
 
         self.extra.chat_state.add_user_message(text);
@@ -426,10 +440,59 @@ impl<'a> Worker<'_, ChatWorker> {
 
         let mut sampler = sampler;
         if let Some(ref tool_grammar) = self.extra.tool_grammar {
+            debug!("🔧 Re-enabling tool calling grammar for debugging");
+            let grammar_str = tool_grammar.to_string();
+            debug!("Grammar length: {}", grammar_str.len());
+            debug!(
+                "Grammar preview: {}",
+                &grammar_str[..grammar_str.len().min(200)]
+            );
+
+            // Apply tool calling grammar with lazy trigger
+            // Note: We pass empty trigger_words vector and only use trigger_tokens
+            // to avoid regex compilation crash with special characters like <> in "<tool_call>"
+            debug!("🔧 Applying tool calling grammar with lazy trigger");
             sampler.use_grammar = true;
             sampler.grammar_root = "superroot".into();
-            sampler.lazy_grammar_trigger = "<tool_call>".into(); // TODO: multiple tool call tokens
+            sampler.lazy_grammar_trigger = "<tool_call>".into();
             sampler.gbnf_grammar = tool_grammar.to_string();
+
+            // Check if the trigger token exists in vocabulary
+            let trigger_token_str = "<tool_call>";
+            match self
+                .ctx
+                .model
+                .str_to_token(trigger_token_str, llama_cpp_2::model::AddBos::Never)
+            {
+                Ok(tokens) => {
+                    if let Some(token) = tokens.get(0) {
+                        debug!(
+                            "✅ Trigger token '{}' found in vocab: {:?}",
+                            trigger_token_str, token
+                        );
+                    } else {
+                        warn!(
+                            "⚠️  Trigger token '{}' tokenizes to empty!",
+                            trigger_token_str
+                        );
+                    }
+                }
+                Err(e) => {
+                    warn!(
+                        "❌ Failed to tokenize trigger '{}': {:?}",
+                        trigger_token_str, e
+                    );
+                }
+            }
+
+            debug!(
+                "Grammar config: root='{}', trigger='{}', grammar length={}",
+                sampler.grammar_root,
+                sampler.lazy_grammar_trigger,
+                sampler.gbnf_grammar.len()
+            );
+        } else {
+            debug!("ℹ️  No tool grammar - using plain text mode");
         }
 
         // llm go brrr
@@ -455,27 +518,31 @@ impl<'a> Worker<'_, ChatWorker> {
                 // this is just a stupid linear search
                 // but I think it's probably faster than something fancy as long as we have few tools
                 // /shrug I'm happy to be wrong
-                let Some(tool) = self.extra.tools.iter().find(|t| t.name == tool_call.name) else {
+                let tool_name = tool_call.name();
+                let Some(tool) = self.extra.tools.iter().find(|t| t.name == tool_name) else {
                     // in case the tool isn't found.
                     // I *think* this should be impossible, as long as the tool calling grammar
                     // works.
                     error!(
                         "Model triggered tool call for invalid tool name: {}",
-                        tool_call.name
+                        tool_name
                     );
-                    let errmsg = format!("ERROR - Invalid tool name: {}", tool_call.name);
-                    self.extra.chat_state.add_tool_resp(tool_call.name, errmsg);
+                    let errmsg = format!("ERROR - Invalid tool name: {}", tool_name);
+                    self.extra
+                        .chat_state
+                        .add_tool_resp(tool_name.to_string(), errmsg);
                     continue;
                 };
 
                 // call the tool
-                let response = (tool.function)(tool_call.arguments);
-                debug!(?tool_call.name, ?response);
+                let tool_args = tool_call.arguments();
+                let response = (tool.function)(tool_args);
+                debug!(?tool_name, ?response);
 
                 // add to chat history
                 self.extra
                     .chat_state
-                    .add_tool_resp(tool_call.name, response);
+                    .add_tool_resp(tool_name.to_string(), response);
             }
 
             let diff = self.extra.chat_state.render_diff()?;

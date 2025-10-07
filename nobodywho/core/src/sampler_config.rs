@@ -266,11 +266,14 @@ pub fn make_sampler(model: &LlamaModel, sampler_config: SamplerConfig) -> Option
             )
             .map(|v| v.get(0).copied())
         {
+            // Pass empty vector for trigger_words to avoid regex compilation issues
+            // with special characters like <> in "<tool_call>"
+            // Only use trigger_tokens which works reliably
             chainvec.push(LlamaSampler::grammar_lazy(
                 model,
                 sampler_config.gbnf_grammar.as_str(),
                 &sampler_config.grammar_root,
-                vec![sampler_config.lazy_grammar_trigger], // TODO: remove this argument
+                Vec::<String>::new(), // Empty trigger_words - use tokens only
                 &[trigger_token],
             )?);
         } else {

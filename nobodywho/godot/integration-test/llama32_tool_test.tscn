@@ -1,0 +1,13 @@
+[gd_scene load_steps=2 format=3 uid="uid://bbx07e6fyh46d"]
+
+[ext_resource type="Script" uid="uid://d0dldillukpqm" path="res://llama32_tool_test.gd" id="1"]
+
+[node name="Root" type="Node"]
+
+[node name="Model" type="NobodyWhoModel" parent="."]
+model_path = "res://Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+
+[node name="Chat" type="NobodyWhoChat" parent="." node_paths=PackedStringArray("model_node")]
+model_node = NodePath("../Model")
+script = ExtResource("1")
+
