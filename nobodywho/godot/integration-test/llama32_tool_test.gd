@@ -36,3 +36,8 @@ func respond_tool(message: String) -> String:
 	# This is never executed - schema is auto-generated from signature
 	return ""
 
+
+
+
+
+

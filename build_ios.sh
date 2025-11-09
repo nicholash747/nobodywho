@@ -54,7 +54,8 @@ MIN_IOS_VERSION="14.0"
 #    - Full hash (e.g., 7a2c913e66353362d7f28d612fd3c9d51a831eda)
 #    - Short hash (e.g., 7a2c913)
 LLAMA_CPP_REPO="https://github.com/ggerganov/llama.cpp.git"
-LLAMA_CPP_REV="7a2c913e66353362d7f28d612fd3c9d51a831eda"  # Full hash for precise version control
+# Full hash for precise version control
+LLAMA_CPP_REV="92bb84f775215cf36e3224708a9a93e2531a0a96"  # - latest Nov 5
 
 # iOS-specific Metal optimizations
 echo "Configuring iOS Metal optimizations..."

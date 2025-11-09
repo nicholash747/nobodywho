@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '/Users/nicholasherbert/Projects/nobodywho/target/debug/libnobodywho-debug.dylib'
+relocations:     []
+...

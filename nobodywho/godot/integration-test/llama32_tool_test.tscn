@@ -11,3 +11,8 @@ model_path = "res://Llama-3.2-3B-Instruct-Q4_K_M.gguf"
 model_node = NodePath("../Model")
 script = ExtResource("1")
 
+
+
+
+
+
